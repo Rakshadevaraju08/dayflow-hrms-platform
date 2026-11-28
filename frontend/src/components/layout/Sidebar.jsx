@@ -26,7 +26,7 @@ export function Sidebar({ onClose, className }) {
     { name: 'Payroll', path: '/payroll', icon: CircleDollarSign },
   ];
 
-  const navItems = userRole === 'ADMIN' || userRole === 'HR' ? adminNav : employeeNav;
+  const navItems = userRole === 'HR' ? adminNav : employeeNav;
 
   return (
     <aside className={cn("flex flex-col h-full bg-white border-r border-surface-200 w-[260px]", className)}>

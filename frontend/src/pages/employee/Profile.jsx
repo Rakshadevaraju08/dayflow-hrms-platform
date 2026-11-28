@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import {
-  User, Mail, Phone, MapPin, Briefcase, Calendar,
+  User, Phone, MapPin, Briefcase, Calendar,
   CreditCard, FileText, Download, Edit2, CheckCircle2, X
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '../../components/ui/Card';

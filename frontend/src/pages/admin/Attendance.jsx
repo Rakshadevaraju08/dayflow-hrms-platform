@@ -1,8 +1,8 @@
 import React from 'react';
 import { 
-  Search, Filter, Download, ChevronDown, CheckCircle2, AlertCircle
+  Search, Filter, Download, ChevronDown
 } from 'lucide-react';
-import { Card, CardHeader, CardTitle, CardContent } from '../../components/ui/Card';
+import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
 import { Badge } from '../../components/ui/Badge';

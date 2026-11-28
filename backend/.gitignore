@@ -1,7 +1,15 @@
-node_modules
+node_modules/
 # Keep environment variables out of version control
 .env
+.env.*
+!.env.example
+dist/
 
 /generated/prisma
-
 /src/generated/prisma
+
+# Agent skill tooling (not application code)
+.agents/
+.claude/
+.windsurf/
+skills-lock.json

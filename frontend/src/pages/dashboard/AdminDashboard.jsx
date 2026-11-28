@@ -1,7 +1,7 @@
 import React from 'react';
 import { 
   Users, UserCheck, UserMinus, FileClock, 
-  MoreHorizontal, Check, X, Clock, Activity, Briefcase
+  MoreHorizontal, Check, X, Clock, Activity
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';

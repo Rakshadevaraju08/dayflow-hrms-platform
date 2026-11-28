@@ -2,7 +2,6 @@ import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-d
 import { AppLayout } from './components/layout/AppLayout';
 import { AuthLayout } from './components/layout/AuthLayout';
 import { ProtectedRoute } from './components/layout/ProtectedRoute';
-import { Card, CardHeader, CardTitle, CardDescription, CardContent } from './components/ui/Card';
 
 // Auth Pages
 import { Login } from './pages/auth/Login';
@@ -23,25 +22,6 @@ import { AdminLeave } from './pages/admin/Leave';
 import { Salary } from './pages/employee/Salary';
 import { AdminPayroll } from './pages/admin/Payroll';
 import { Settings } from './pages/dashboard/Settings';
-
-// Dummy placeholder component for testing the layout shell
-function PlaceholderPage({ title }) {
-  return (
-    <div className="space-y-6 animate-in fade-in duration-500">
-      <Card>
-        <CardHeader>
-          <CardTitle>{title}</CardTitle>
-          <CardDescription>This is a placeholder page to demonstrate the layout.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="h-64 rounded-xl border-2 border-dashed border-surface-200 bg-surface-50 flex items-center justify-center text-surface-400">
-            Content area for {title}
-          </div>
-        </CardContent>
-      </Card>
-    </div>
-  );
-}
 
 function App() {
   return (
@@ -69,8 +49,8 @@ function App() {
             <Route path="salary" element={<Salary />} />
             <Route path="settings" element={<Settings />} />
 
-            {/* HR/Admin Routes */}
-            <Route element={<ProtectedRoute allowedRoles={['HR', 'ADMIN']} />}>
+            {/* HR Routes */}
+            <Route element={<ProtectedRoute allowedRoles={['HR']} />}>
               <Route path="admin/dashboard" element={<AdminDashboard />} />
               <Route path="admin/employees" element={<Employees />} />
               <Route path="admin/attendance" element={<AdminAttendance />} />

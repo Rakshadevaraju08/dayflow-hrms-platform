@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { 
-  Calendar, Clock, CheckCircle2, AlertCircle, Filter, 
-  ChevronDown, Search, ArrowRight, Download
+  Clock, CheckCircle2, ChevronDown
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';

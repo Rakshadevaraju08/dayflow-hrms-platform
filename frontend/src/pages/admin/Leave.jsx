@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { 
-  CheckCircle2, XCircle, Search, Filter, MessageSquare, X
+  CheckCircle2, XCircle, Search, Filter, X
 } from 'lucide-react';
-import { Card, CardHeader, CardTitle, CardContent } from '../../components/ui/Card';
+import { Card, CardTitle, CardContent } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { Input } from '../../components/ui/Input';

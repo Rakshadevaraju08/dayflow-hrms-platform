@@ -52,16 +52,36 @@ hackathon-project/
 
 ## Database Configuration (Prisma)
 
-Once PostgreSQL is running and `DATABASE_URL` is configured:
+Once PostgreSQL is running and `DATABASE_URL` is configured in `backend/.env`:
 
 ```bash
 cd backend
 npx prisma generate
-npx prisma db push
+npm run db:migrate
+npm run db:seed
 ```
-*(Run `npx prisma studio` to view the database UI).*
+*(Run `npm run studio` to view the database UI, or `npm run db:reset` to reset and re-apply migrations).*
+
+## Demo credentials
+
+After running `npm run db:seed` (15 users: 2 HR + 13 employees, 45 days of attendance, and 19 leave requests):
+
+| Role | Email | Password |
+| :--- | :--- | :--- |
+| HR Director | `admin@dayflow.com` | `Admin@123` |
+| HR Manager | `hr.priya@dayflow.com` | `Admin@123` |
+| Employee (example) | `rohan.mehta@dayflow.com` | `Employee@123` |
+
+All seeded employee accounts share the password `Employee@123` (e.g., `ananya.iyer@dayflow.com`, `vikram.singh@dayflow.com`, `sneha.reddy@dayflow.com`, `karthik.rao@dayflow.com`, `divya.menon@dayflow.com`, `arjun.patel@dayflow.com`, `meera.kapoor@dayflow.com`, `rahul.verma@dayflow.com`, `neha.joshi@dayflow.com`, `sanjay.kumar@dayflow.com`, `pooja.desai@dayflow.com`, `aditya.bose@dayflow.com`).
+
+> **Note:** `backend/prisma/seed.js` refuses to run when `NODE_ENV=production` unless `SEED_FORCE=true` is set.
 
 ## Running the Project
+
+**Start Both Backend & Frontend (from root)**:
+```bash
+npm run dev
+```
 
 **Start Backend**:
 ```bash

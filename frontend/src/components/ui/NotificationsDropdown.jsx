@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Bell, Check, Clock, FileText, User } from 'lucide-react';
+import { Bell, Check, Clock, User } from 'lucide-react';
 
 const MOCK_NOTIFICATIONS = [
   { id: 1, type: 'leave_approved', text: 'Your leave request for 18 May was approved.', time: '10m ago', read: false },

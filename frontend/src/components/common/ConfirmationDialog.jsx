@@ -1,5 +1,5 @@
 import React from 'react';
-import { AlertCircle, X } from 'lucide-react';
+import { AlertCircle } from 'lucide-react';
 import { Button } from '../ui/Button';
 
 export function ConfirmationDialog({ 

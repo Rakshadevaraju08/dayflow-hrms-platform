@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { 
   CalendarCheck, Clock, FileText, IndianRupee, 
-  CheckCircle2, ArrowRight, Activity, MapPin
+  CheckCircle2, ArrowRight, Activity
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';

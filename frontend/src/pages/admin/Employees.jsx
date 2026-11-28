@@ -2,7 +2,7 @@ import React from 'react';
 import { 
   Search, Plus, Filter, Download, ChevronDown, MoreHorizontal 
 } from 'lucide-react';
-import { Card, CardContent } from '../../components/ui/Card';
+import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
 import { Badge } from '../../components/ui/Badge';
@@ -10,14 +10,6 @@ import { cn } from '../../lib/utils';
 import { LoadingState } from '../../components/common/LoadingState';
 import { ErrorState } from '../../components/common/ErrorState';
 import { employeeService } from '../../services/employeeService';
-
-// Mock Data
-const SUMMARY = [
-  { label: 'Total Employees', value: '142' },
-  { label: 'Active', value: '128' },
-  { label: 'On Leave', value: '12' },
-  { label: 'New This Month', value: '6' },
-];
 
 const FILTERS = ['Columns', 'Department', 'Site/Location', 'Employment Type', 'Status', 'Role'];
 
@@ -48,7 +40,7 @@ export function Employees() {
 
   const summary = [
     { label: 'Total Employees', value: employees.length },
-    { label: 'Active', value: employees.filter(e => e.user?.role !== 'INACTIVE').length },
+    { label: 'Active', value: employees.length },
     { label: 'On Leave', value: 0 },
     { label: 'New This Month', value: 0 },
   ];

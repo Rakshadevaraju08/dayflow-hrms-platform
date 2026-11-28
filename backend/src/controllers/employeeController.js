@@ -1,12 +1,5 @@
-const { PrismaClient } = require('@prisma/client');
-const { PrismaPg } = require('@prisma/adapter-pg');
+const prisma = require('../config/prisma');
 const { successResponse, errorResponse } = require('../utils/responseFormatter');
-
-const adapter = new PrismaPg({
-  connectionString: process.env.DATABASE_URL
-});
-
-const prisma = new PrismaClient({ adapter });
 
 // Temporary user ID for testing
 // Pass ?userId=<User.id> to GET/PUT /api/employees/me.

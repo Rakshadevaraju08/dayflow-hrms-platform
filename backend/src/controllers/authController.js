@@ -1,10 +1,7 @@
-const { PrismaClient } = require('@prisma/client');
-const { PrismaPg } = require('@prisma/adapter-pg');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
-
-const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL });
-const prisma = new PrismaClient({ adapter });
+const env = require('../config/env');
+const prisma = require('../config/prisma');
 
 exports.register = async (req, res, next) => {
   try {
@@ -69,8 +66,8 @@ exports.login = async (req, res, next) => {
 
     // Generate JWT
     const payload = { userId: user.id, role: user.role };
-    const token = jwt.sign(payload, process.env.JWT_SECRET, {
-      expiresIn: process.env.JWT_EXPIRES_IN || '7d'
+    const token = jwt.sign(payload, env.JWT_SECRET, {
+      expiresIn: env.JWT_EXPIRES_IN
     });
 
     res.status(200).json({

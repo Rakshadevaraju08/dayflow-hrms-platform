@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { 
-  Search, Filter, Edit2, ChevronDown, IndianRupee, CheckCircle2, X
+  Search, Filter, Edit2, CheckCircle2, X
 } from 'lucide-react';
 import { Card, CardTitle } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
