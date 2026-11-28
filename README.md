@@ -1,110 +1,197 @@
-# Hackathon Base Project
+# Dayflow – Human Resource Management System
 
-This is a problem-independent boilerplate ready for rapid development during an 8-hour hackathon. 
-Problem-specific features will be added once the hackathon starts and the problem statement is released.
+A secure, role-based HRMS for employee management, attendance, leave, payroll and HR approval workflows.
 
-## Technology Stack
+## Features
 
-- **Frontend**: React, Vite, Tailwind CSS (optional/clean config), Axios/Fetch
-- **Backend**: Node.js, Express.js
-- **Database**: PostgreSQL, Prisma ORM
-- **AI/Python**: Architecture is ready for external API integration (Python/FastAPI will be added if required).
+**Employee**
+- Secure login, email verification, forgot / reset password
+- Personal profile with avatar and document uploads
+- Daily check-in / check-out with monthly attendance calendar
+- Apply for, track and cancel leave, with live leave balances
+- View salary structure and download monthly payslips (PDF)
+- In-app notifications and account settings
 
-## Folder Structure
+**HR / Admin**
+- Create, edit and deactivate employees (auto-generated employee IDs)
+- Search, filter and paginate the employee directory
+- Attendance overview, manual corrections and CSV export
+- Leave approval workflow with comments and a team leave calendar
+- Salary structure management and monthly payroll runs with LOP calculation
+- Dashboards, reports (CSV), announcements and an audit log
+
+## Tech Stack
+
+| Layer | Technology |
+|---|---|
+| Frontend | React 19, Vite, Tailwind CSS 4, React Router, Axios |
+| Backend | Node.js, Express 5, express-validator, JWT, bcryptjs |
+| Database | PostgreSQL, Prisma ORM 7 (`@prisma/adapter-pg`) |
+| Tooling | Jest + Supertest, Vitest, Docker Compose |
+
+## Architecture
+
+```mermaid
+flowchart LR
+  A[React SPA] -->|REST + JWT| B[Express API]
+  B --> C[Controllers / Services]
+  C --> D[Prisma]
+  D --> E[(PostgreSQL)]
+  C --> F[Mail service]
+  C --> G[File storage]
+```
+
+## Project Structure
 
 ```
-hackathon-project/
-├── frontend/          # React + Vite application
-├── backend/           # Node.js + Express API
-├── docs/              # Project documentation
-├── .env.example       # Example environment variables
-├── .gitignore         # Git ignore rules
-└── README.md          # Project instructions
+dayflow-hrms-platform/
+├── backend/
+│   ├── prisma/            # schema, migrations, seed.js
+│   ├── src/
+│   │   ├── config/        # env, prisma client
+│   │   ├── controllers/
+│   │   ├── middleware/    # auth, roles, validation, errors
+│   │   ├── routes/
+│   │   ├── services/      # attendance, payroll, mail, ...
+│   │   ├── validators/
+│   │   └── utils/
+│   └── index.js
+├── frontend/
+│   └── src/
+│       ├── components/    # ui, layout, common
+│       ├── context/       # AuthContext
+│       ├── pages/         # auth, dashboard, employee, admin
+│       └── services/      # API clients
+├── docs/                  # api, database, architecture, testing
+├── docker-compose.yml
+└── README.md
 ```
 
 ## Prerequisites
 
-- Node.js (v18+ recommended)
-- PostgreSQL (ensure it's running locally or have a remote URL ready)
+- Node.js 18+ (20 recommended)
+- PostgreSQL 14+ (or Docker)
 
-## Installation Instructions
-
-1. **Clone/Download** the repository (Note: Git is intentionally NOT initialized yet).
-2. **Install Backend Dependencies**:
-   ```bash
-   cd backend
-   npm install
-   ```
-3. **Install Frontend Dependencies**:
-   ```bash
-   cd frontend
-   npm install
-   ```
-
-## Environment Variable Setup
-
-1. Copy `.env.example` to `.env` in the root (or in specific backend/frontend folders as needed).
-   ```bash
-   cp .env.example .env
-   ```
-2. Update the `DATABASE_URL` with your actual PostgreSQL credentials.
-3. Configure `PORT` (default 5000) and `FRONTEND_URL` (default http://localhost:5173).
-
-## Database Configuration (Prisma)
-
-Once PostgreSQL is running and `DATABASE_URL` is configured in `backend/.env`:
+## Quick Start
 
 ```bash
+# 1. Install everything
+npm run install:all
+
+# 2. Configure environment
+cp backend/.env.example backend/.env
+cp frontend/.env.example frontend/.env
+# edit backend/.env: set DATABASE_URL and JWT_SECRET
+
+# 3. Create the database schema and load demo data
 cd backend
 npx prisma generate
 npm run db:migrate
 npm run db:seed
+cd ..
+
+# 4. Run both apps
+npm run dev
 ```
-*(Run `npm run studio` to view the database UI, or `npm run db:reset` to reset and re-apply migrations).*
 
-## Demo credentials
+- Frontend: http://localhost:5173
+- Backend API: http://localhost:5000/api
+- Health check: http://localhost:5000/api/health
 
-After running `npm run db:seed` (15 users: 2 HR + 13 employees, 45 days of attendance, and 19 leave requests):
+### Run with Docker
+
+```bash
+docker compose up --build
+```
+
+## Environment Variables
+
+**backend/.env**
+
+| Variable | Description | Example |
+|---|---|---|
+| `PORT` | API port | `5000` |
+| `NODE_ENV` | `development` / `production` | `development` |
+| `FRONTEND_URL` | Allowed CORS origin | `http://localhost:5173` |
+| `DATABASE_URL` | PostgreSQL connection string | `postgresql://user:pass@localhost:5432/dayflow?schema=public` |
+| `JWT_SECRET` | Secret for signing tokens (required) | long random string |
+| `JWT_EXPIRES_IN` | Token lifetime | `7d` |
+| `APP_TIMEZONE` | Timezone for attendance days | `Asia/Kolkata` |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | Optional. If unset, emails are printed to the server console | – |
+
+**frontend/.env**
+
+| Variable | Description | Example |
+|---|---|---|
+| `VITE_API_URL` | Backend base URL | `http://localhost:5000/api` |
+
+## Demo Credentials
+
+Created by `npm run db:seed` (15 users, 45 days of attendance, sample leave requests).
 
 | Role | Email | Password |
-| :--- | :--- | :--- |
-| HR Director | `admin@dayflow.com` | `Admin@123` |
-| HR Manager | `hr.priya@dayflow.com` | `Admin@123` |
-| Employee (example) | `rohan.mehta@dayflow.com` | `Employee@123` |
+|---|---|---|
+| HR / Admin | `admin@dayflow.com` | `Admin@123` |
+| HR | `hr.priya@dayflow.com` | `Admin@123` |
+| Employee | `rohan.mehta@dayflow.com` | `Employee@123` |
 
-All seeded employee accounts share the password `Employee@123` (e.g., `ananya.iyer@dayflow.com`, `vikram.singh@dayflow.com`, `sneha.reddy@dayflow.com`, `karthik.rao@dayflow.com`, `divya.menon@dayflow.com`, `arjun.patel@dayflow.com`, `meera.kapoor@dayflow.com`, `rahul.verma@dayflow.com`, `neha.joshi@dayflow.com`, `sanjay.kumar@dayflow.com`, `pooja.desai@dayflow.com`, `aditya.bose@dayflow.com`).
+All other seeded employees (`ananya.iyer`, `vikram.singh`, `sneha.reddy`, `karthik.rao`, `divya.menon`, `arjun.patel`, `meera.kapoor`, `rahul.verma`, `neha.joshi`, `sanjay.kumar`, `pooja.desai`, `aditya.bose` at `@dayflow.com`) use `Employee@123`.
 
-> **Note:** `backend/prisma/seed.js` refuses to run when `NODE_ENV=production` unless `SEED_FORCE=true` is set.
+## Scripts
 
-## Running the Project
+| Command | Where | Purpose |
+|---|---|---|
+| `npm run dev` | root | Start backend and frontend together |
+| `npm run build` | root | Build the frontend |
+| `npm run db:migrate` | backend | Apply migrations (dev) |
+| `npm run db:deploy` | backend | Apply migrations (production) |
+| `npm run db:seed` | backend | Load demo data |
+| `npm run db:reset` | backend | Drop, re-migrate (and re-seed) the database |
+| `npm run studio` | backend | Open Prisma Studio |
+| `npm test` | backend / frontend | Run test suites |
+| `npm run lint` | frontend | Lint the code |
 
-**Start Both Backend & Frontend (from root)**:
+## Roles & Access
+
+| Capability | Employee | HR |
+|---|---|---|
+| Own profile, attendance, leave, payslips | ✅ | ✅ |
+| Employee directory (limited fields) | ✅ | ✅ |
+| Manage employees, salary, payroll | ❌ | ✅ |
+| Approve / reject leave | ❌ | ✅ |
+| Organisation-wide attendance and reports | ❌ | ✅ |
+
+Public sign-up always creates an **Employee**. HR accounts are created by the seed or by an existing HR user.
+
+## API Overview
+
+Base URL: `/api`. All responses use `{ success, message, data }`. Protected routes need `Authorization: Bearer <token>`.
+
+| Module | Endpoints |
+|---|---|
+| Auth | `/auth/signup`, `/auth/login`, `/auth/me`, `/auth/verify-email`, `/auth/forgot-password`, `/auth/reset-password`, `/auth/change-password` |
+| Employees | `/employees`, `/employees/me`, `/employees/:userId`, `/employees/stats` |
+| Attendance | `/attendance/check-in`, `/attendance/check-out`, `/attendance/today`, `/attendance/me`, `/attendance` |
+| Leave | `/leave`, `/leave/me`, `/leave/balance`, `/leave/:id/approve`, `/leave/:id/reject`, `/leave/:id/cancel` |
+| Payroll | `/payroll`, `/payroll/me/payslips`, `/payroll/generate`, `/payroll/payslips/:id/pdf` |
+| Dashboard & Reports | `/dashboard/employee`, `/dashboard/admin`, `/reports/*` |
+| Notifications | `/notifications`, `/notifications/unread-count` |
+
+Full reference: [docs/api.md](docs/api.md)
+
+## Testing
+
 ```bash
-npm run dev
+cd backend && npm test
+cd frontend && npm test
 ```
 
-**Start Backend**:
-```bash
-cd backend
-npm run dev
-```
-*(Runs on http://localhost:5000)*
+See [docs/testing.md](docs/testing.md) for the manual QA checklist.
 
-**Start Frontend**:
-```bash
-cd frontend
-npm run dev
-```
-*(Runs on http://localhost:5173)*
+## Troubleshooting
 
-## Health Check Endpoint
+- **`JWT_SECRET` error on startup:** set it in `backend/.env`.
+- **"table already exists" during migrate:** run `npm run db:reset` on a development database.
+- **CORS error in the browser:** make sure `FRONTEND_URL` matches the URL you open the app on.
+- **No emails arriving:** without SMTP settings, verification and reset links are printed in the backend console.
 
-To verify the backend is running, visit or call:
-`GET http://localhost:5000/api/health`
-
-## Development Workflow
-
-1. Discuss and finalize the schema in `backend/prisma/schema.prisma` after the problem statement is released.
-2. Build controllers and routes in the backend.
-3. Build components, pages, and API services in the frontend.
-4. Integrate and test!

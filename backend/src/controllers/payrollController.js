@@ -1,125 +1,135 @@
-const prisma = require('../config/prisma');
+const payrollService = require('../services/payrollService');
+const { successResponse } = require('../utils/responseFormatter');
+const { streamPayslipPdf } = require('../utils/payslipPdf');
 
 exports.getMe = async (req, res, next) => {
   try {
-    const profile = await prisma.employeeProfile.findUnique({
-      where: { userId: req.user.id },
-      include: { user: { select: { firstName: true, lastName: true, email: true } } }
-    });
-
-    if (!profile) {
-      return res.status(404).json({ success: false, message: 'Employee profile not found' });
-    }
-
-    const grossSalary = (profile.basicSalary || 0) + (profile.allowances || 0);
-
-    res.status(200).json({
-      success: true,
-      payroll: {
-        basicSalary: profile.basicSalary,
-        allowances: profile.allowances,
-        deductions: profile.deductions,
-        grossSalary,
-        netSalary: profile.netSalary,
-        salaryEffectiveDate: profile.salaryEffectiveDate
-      }
-    });
+    const payroll = await payrollService.getMe(req.user.id);
+    return successResponse(res, 'Payroll fetched successfully', payroll);
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };
 
 exports.getAllPayroll = async (req, res, next) => {
   try {
-    const profiles = await prisma.employeeProfile.findMany({
-      include: { user: { select: { firstName: true, lastName: true, email: true } } }
-    });
-
-    const payrolls = profiles.map(profile => {
-      const grossSalary = (profile.basicSalary || 0) + (profile.allowances || 0);
-      return {
-        employeeId: profile.userId,
-        name: `${profile.user.firstName} ${profile.user.lastName}`.trim(),
-        email: profile.user.email,
-        basicSalary: profile.basicSalary,
-        allowances: profile.allowances,
-        deductions: profile.deductions,
-        grossSalary,
-        netSalary: profile.netSalary,
-        salaryEffectiveDate: profile.salaryEffectiveDate
-      };
-    });
-
-    res.status(200).json({ success: true, data: payrolls });
+    const { payrolls, meta } = await payrollService.getAllPayroll(req.query);
+    return successResponse(res, 'Payrolls fetched successfully', payrolls, 200, meta);
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };
 
 exports.updatePayroll = async (req, res, next) => {
   try {
-    const { employeeId } = req.params;
-    const { basicSalary, allowances, deductions, salaryEffectiveDate } = req.body;
-
-    // Verify the user actually exists in the system first to prevent foreign key errors
-    const userExists = await prisma.user.findUnique({
-      where: { id: employeeId }
-    });
-
-    if (!userExists) {
-      return res.status(404).json({ success: false, message: 'Employee not found in the system' });
-    }
-
-    let profile = await prisma.employeeProfile.findUnique({
-      where: { userId: employeeId }
-    });
-
-    // Calculate updated net salary
-    const newBasic = basicSalary !== undefined ? basicSalary : (profile?.basicSalary || 0);
-    const newAllowances = allowances !== undefined ? allowances : (profile?.allowances || 0);
-    const newDeductions = deductions !== undefined ? deductions : (profile?.deductions || 0);
-    
-    const grossSalary = newBasic + newAllowances;
-    const netSalary = grossSalary - newDeductions;
-
-    let updatedProfile;
-    if (profile) {
-      updatedProfile = await prisma.employeeProfile.update({
-        where: { userId: employeeId },
-        data: {
-          basicSalary: newBasic,
-          allowances: newAllowances,
-          deductions: newDeductions,
-          netSalary,
-          salaryEffectiveDate: salaryEffectiveDate ? new Date(salaryEffectiveDate) : profile.salaryEffectiveDate
-        }
-      });
-    } else {
-      updatedProfile = await prisma.employeeProfile.create({
-        data: {
-          userId: employeeId,
-          basicSalary: newBasic,
-          allowances: newAllowances,
-          deductions: newDeductions,
-          netSalary,
-          salaryEffectiveDate: salaryEffectiveDate ? new Date(salaryEffectiveDate) : new Date()
-        }
-      });
-    }
-
-    res.status(200).json({
-      success: true,
-      message: 'Payroll updated successfully',
-      payroll: {
-        basicSalary: updatedProfile.basicSalary,
-        allowances: updatedProfile.allowances,
-        deductions: updatedProfile.deductions,
-        grossSalary,
-        netSalary: updatedProfile.netSalary,
-        salaryEffectiveDate: updatedProfile.salaryEffectiveDate
-      }
-    });
+    const updated = await payrollService.updatePayroll(
+      req.params.employeeId,
+      req.body,
+      req.user.id
+    );
+    return successResponse(res, 'Payroll updated successfully', updated);
   } catch (error) {
-    next(error);
+    return next(error);
+  }
+};
+
+exports.generatePayroll = async (req, res, next) => {
+  try {
+    const month = Number.parseInt(req.body.month, 10);
+    const year = Number.parseInt(req.body.year, 10);
+    const userIds = Array.isArray(req.body.userIds) ? req.body.userIds : null;
+
+    const summary = await payrollService.generatePayroll(
+      { month, year, userIds },
+      req.user.id
+    );
+    return successResponse(res, 'Monthly payroll generated successfully', summary, 201);
+  } catch (error) {
+    return next(error);
+  }
+};
+
+exports.finalizePayslip = async (req, res, next) => {
+  try {
+    const payslip = await payrollService.finalizePayslip(req.params.id, req.user.id);
+    return successResponse(res, 'Payslip finalized successfully', payslip);
+  } catch (error) {
+    return next(error);
+  }
+};
+
+exports.payPayslip = async (req, res, next) => {
+  try {
+    const payslip = await payrollService.payPayslip(req.params.id, req.user.id);
+    return successResponse(res, 'Payslip marked as paid successfully', payslip);
+  } catch (error) {
+    return next(error);
+  }
+};
+
+exports.bulkFinalize = async (req, res, next) => {
+  try {
+    const month = Number.parseInt(req.body.month, 10);
+    const year = Number.parseInt(req.body.year, 10);
+    const result = await payrollService.bulkFinalize({ month, year }, req.user.id);
+    return successResponse(res, 'Payslips finalized successfully', result);
+  } catch (error) {
+    return next(error);
+  }
+};
+
+exports.bulkPay = async (req, res, next) => {
+  try {
+    const month = Number.parseInt(req.body.month, 10);
+    const year = Number.parseInt(req.body.year, 10);
+    const result = await payrollService.bulkPay({ month, year }, req.user.id);
+    return successResponse(res, 'Payslips marked as paid successfully', result);
+  } catch (error) {
+    return next(error);
+  }
+};
+
+exports.getPayslips = async (req, res, next) => {
+  try {
+    const { payslips, meta } = await payrollService.getPayslips(req.query);
+    return successResponse(res, 'Payslips fetched successfully', payslips, 200, meta);
+  } catch (error) {
+    return next(error);
+  }
+};
+
+exports.getMyPayslips = async (req, res, next) => {
+  try {
+    const payslips = await payrollService.getMyPayslips(req.user.id, req.query);
+    return successResponse(res, 'My payslips fetched successfully', payslips);
+  } catch (error) {
+    return next(error);
+  }
+};
+
+exports.getPayslipById = async (req, res, next) => {
+  try {
+    const payslip = await payrollService.getPayslipByIdAuthorized(req.params.id, req.user);
+    return successResponse(res, 'Payslip fetched successfully', payslip);
+  } catch (error) {
+    return next(error);
+  }
+};
+
+exports.downloadPayslipPdf = async (req, res, next) => {
+  try {
+    const payslip = await payrollService.getPayslipByIdAuthorized(req.params.id, req.user);
+    return streamPayslipPdf(payslip, res);
+  } catch (error) {
+    return next(error);
+  }
+};
+
+exports.getSummary = async (req, res, next) => {
+  try {
+    const summary = await payrollService.getSummary(req.query);
+    return successResponse(res, 'Payroll summary fetched successfully', summary);
+  } catch (error) {
+    return next(error);
   }
 };

@@ -1,4 +1,5 @@
 const { validationResult } = require('express-validator');
+const AppError = require('../utils/AppError');
 
 const validate = (req, res, next) => {
   const errors = validationResult(req);
@@ -6,15 +7,12 @@ const validate = (req, res, next) => {
     return next();
   }
 
-  // Format errors for consistency
-  const extractedErrors = [];
-  errors.array().map(err => extractedErrors.push({ field: err.path, message: err.msg }));
+  const extractedErrors = errors.array().map((err) => ({
+    field: err.path,
+    message: err.msg,
+  }));
 
-  return res.status(400).json({
-    success: false,
-    message: "Validation failed",
-    errors: extractedErrors
-  });
+  return next(new AppError('Validation failed', 400, extractedErrors));
 };
 
 module.exports = validate;

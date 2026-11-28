@@ -10,6 +10,8 @@ export default defineConfig({
     seed: "node prisma/seed.js",
   },
   datasource: {
-    url: process.env["DATABASE_URL"],
+    url: process.env["NODE_ENV"] === "test"
+      ? process.env["DATABASE_URL_TEST"]
+      : process.env["DATABASE_URL"],
   },
 });

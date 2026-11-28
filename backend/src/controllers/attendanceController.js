@@ -1,167 +1,97 @@
-const prisma = require('../config/prisma');
-
-// Helper to get start of day
-const getStartOfDay = () => {
-  const d = new Date();
-  d.setUTCHours(0, 0, 0, 0);
-  return d;
-};
+const attendanceService = require('../services/attendanceService');
+const { successResponse } = require('../utils/responseFormatter');
 
 exports.checkIn = async (req, res, next) => {
   try {
-    const today = getStartOfDay();
-    
-    // Check for existing check-in today
-    const existing = await prisma.attendance.findUnique({
-      where: {
-        employeeId_date: {
-          employeeId: req.user.id,
-          date: today
-        }
-      }
-    });
-
-    if (existing) {
-      return res.status(409).json({ success: false, message: 'Already checked in today' });
-    }
-
-    const attendance = await prisma.attendance.create({
-      data: {
-        employeeId: req.user.id,
-        date: today,
-        checkIn: new Date(),
-        status: 'PRESENT'
-      }
-    });
-
-    res.status(201).json({
-      success: true,
-      message: 'Checked in successfully',
-      attendance: {
-        date: attendance.date.toISOString().split('T')[0],
-        checkIn: attendance.checkIn,
-        status: attendance.status
-      }
-    });
+    const attendance = await attendanceService.checkIn(req.user.id);
+    return successResponse(res, 'Checked in successfully', attendance, 201);
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };
 
 exports.checkOut = async (req, res, next) => {
   try {
-    const today = getStartOfDay();
-
-    const existing = await prisma.attendance.findUnique({
-      where: {
-        employeeId_date: {
-          employeeId: req.user.id,
-          date: today
-        }
-      }
-    });
-
-    if (!existing) {
-      return res.status(400).json({ success: false, message: 'Cannot check out without checking in first' });
-    }
-
-    if (existing.checkOut) {
-      return res.status(409).json({ success: false, message: 'Already checked out today' });
-    }
-
-    const attendance = await prisma.attendance.update({
-      where: { id: existing.id },
-      data: {
-        checkOut: new Date()
-      }
-    });
-
-    res.status(200).json({
-      success: true,
-      message: 'Checked out successfully',
-      attendance: {
-        date: attendance.date.toISOString().split('T')[0],
-        checkIn: attendance.checkIn,
-        checkOut: attendance.checkOut,
-        status: attendance.status
-      }
-    });
+    const attendance = await attendanceService.checkOut(req.user.id);
+    return successResponse(res, 'Checked out successfully', attendance);
   } catch (error) {
-    next(error);
+    return next(error);
+  }
+};
+
+exports.getToday = async (req, res, next) => {
+  try {
+    const todayData = await attendanceService.getToday(req.user.id);
+    return successResponse(res, "Today's attendance fetched successfully", todayData);
+  } catch (error) {
+    return next(error);
   }
 };
 
 exports.getMe = async (req, res, next) => {
   try {
-    const { from, to } = req.query;
-    let where = { employeeId: req.user.id };
-
-    if (from || to) {
-      where.date = {};
-      if (from) where.date.gte = new Date(from);
-      if (to) {
-        const toDate = new Date(to);
-        toDate.setUTCHours(23, 59, 59, 999);
-        where.date.lte = toDate;
-      }
-    }
-
-    const attendances = await prisma.attendance.findMany({
-      where,
-      orderBy: { date: 'desc' }
-    });
-
-    res.status(200).json({
-      success: true,
-      data: attendances
-    });
+    const result = await attendanceService.getMyAttendance(req.user.id, req.query);
+    return successResponse(res, 'Attendance records fetched successfully', result);
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };
 
 exports.getAllAttendance = async (req, res, next) => {
   try {
-    const { from, to, employeeId, status } = req.query;
-    let where = {};
-
-    if (employeeId) {
-      where.employeeId = employeeId;
-    }
-    
-    if (status) {
-      where.status = status;
-    }
-
-    if (from || to) {
-      where.date = {};
-      if (from) where.date.gte = new Date(from);
-      if (to) {
-        const toDate = new Date(to);
-        toDate.setUTCHours(23, 59, 59, 999);
-        where.date.lte = toDate;
-      }
-    }
-
-    const attendances = await prisma.attendance.findMany({
-      where,
-      orderBy: { date: 'desc' },
-      include: {
-        user: {
-          select: {
-            firstName: true,
-            lastName: true,
-            email: true
-          }
-        }
-      }
-    });
-
-    res.status(200).json({
-      success: true,
-      data: attendances
-    });
+    const { records, meta } = await attendanceService.getAllAttendance(req.query);
+    return successResponse(res, 'Attendance records fetched successfully', records, 200, meta);
   } catch (error) {
-    next(error);
+    return next(error);
+  }
+};
+
+exports.getSummary = async (req, res, next) => {
+  try {
+    const summary = await attendanceService.getSummary(req.query);
+    return successResponse(res, 'Attendance summary fetched successfully', summary);
+  } catch (error) {
+    return next(error);
+  }
+};
+
+exports.upsertManual = async (req, res, next) => {
+  try {
+    const record = await attendanceService.upsertManualAttendance(req.body, req.user.id);
+    return successResponse(res, 'Attendance record saved successfully', record);
+  } catch (error) {
+    return next(error);
+  }
+};
+
+exports.deleteAttendance = async (req, res, next) => {
+  try {
+    const result = await attendanceService.deleteAttendance(req.params.id, req.user.id);
+    return successResponse(res, 'Attendance record deleted successfully', result);
+  } catch (error) {
+    return next(error);
+  }
+};
+
+exports.exportCsv = async (req, res, next) => {
+  try {
+    const csv = await attendanceService.exportAttendanceCsv(req.query);
+    const filename = `attendance-export-${new Date().toISOString().slice(0, 10)}.csv`;
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    return res.status(200).send(csv);
+  } catch (error) {
+    return next(error);
+  }
+};
+
+exports.runMarkAbsentJob = async (req, res, next) => {
+  try {
+    const date = (req.body && req.body.date) || req.query.date || null;
+    const actorId = req.user ? req.user.id : null;
+    const result = await attendanceService.markAbsentForDate(date, actorId);
+    return successResponse(res, 'Mark-absent job completed', result);
+  } catch (error) {
+    return next(error);
   }
 };

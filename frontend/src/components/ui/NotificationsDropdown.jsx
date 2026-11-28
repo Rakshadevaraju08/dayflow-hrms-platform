@@ -1,73 +1,197 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { Bell, Check, Clock, User } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { Bell } from 'lucide-react';
+import { notificationService } from '../../services/notificationService';
+import { formatRelativeTime, getNotificationMeta } from '../../lib/notificationUtils';
 
-const MOCK_NOTIFICATIONS = [
-  { id: 1, type: 'leave_approved', text: 'Your leave request for 18 May was approved.', time: '10m ago', read: false },
-  { id: 2, type: 'attendance', text: 'Don\'t forget to check out today.', time: '1h ago', read: false },
-  { id: 3, type: 'profile', text: 'Your profile update was successful.', time: '1d ago', read: true },
-  { id: 4, type: 'leave_rejected', text: 'Your leave request for 25 May was rejected.', time: '2d ago', read: true },
-];
+const POLL_INTERVAL_MS = 30000;
 
 export function NotificationsDropdown() {
+  const navigate = useNavigate();
   const [isOpen, setIsOpen] = useState(false);
-  const [notifications, setNotifications] = useState(MOCK_NOTIFICATIONS);
+  const [notifications, setNotifications] = useState([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [loadingList, setLoadingList] = useState(false);
   const dropdownRef = useRef(null);
 
-  const unreadCount = notifications.filter(n => !n.read).length;
+  const fetchLatest = useCallback(() => {
+    setLoadingList(true);
+    notificationService
+      .getNotifications({ limit: 10, page: 1 })
+      .then((res) => {
+        setNotifications(res.data || []);
+        if (typeof res.meta?.unreadCount === 'number') {
+          setUnreadCount(res.meta.unreadCount);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        setLoadingList(false);
+      });
+  }, []);
 
-  // Close dropdown when clicking outside
+  // Poll every 30s, pausing when browser tab is hidden
   useEffect(() => {
-    function handleClickOutside(event) {
+    let active = true;
+    let intervalId = null;
+
+    const pullUnread = () => {
+      notificationService
+        .getUnreadCount()
+        .then((res) => {
+          if (active) {
+            setUnreadCount(res.data?.unreadCount ?? 0);
+          }
+        })
+        .catch(() => {});
+    };
+
+    const startPolling = () => {
+      if (intervalId) return;
+      intervalId = setInterval(() => {
+        if (document.visibilityState === 'visible') {
+          if (isOpen) {
+            fetchLatest();
+          } else {
+            pullUnread();
+          }
+        }
+      }, POLL_INTERVAL_MS);
+    };
+
+    const stopPolling = () => {
+      if (intervalId) {
+        clearInterval(intervalId);
+        intervalId = null;
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        if (isOpen) fetchLatest();
+        else pullUnread();
+        startPolling();
+      } else {
+        stopPolling();
+      }
+    };
+
+    pullUnread();
+    if (document.visibilityState === 'visible') {
+      startPolling();
+    }
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    return () => {
+      active = false;
+      stopPolling();
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [isOpen, fetchLatest]);
+
+  // Close dropdown on outside click or Escape key
+  useEffect(() => {
+    if (!isOpen) return undefined;
+
+    const handleClickOutside = (event) => {
       if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
         setIsOpen(false);
       }
-    }
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
+    };
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        setIsOpen(false);
+      }
+    };
 
-  const markAllAsRead = () => {
-    setNotifications(notifications.map(n => ({ ...n, read: true })));
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isOpen]);
+
+  const handleToggle = () => {
+    const nextOpen = !isOpen;
+    setIsOpen(nextOpen);
+    if (nextOpen) {
+      fetchLatest();
+    }
   };
 
-  const getIcon = (type) => {
-    switch (type) {
-      case 'leave_approved': return <Check size={16} className="text-green-600" />;
-      case 'leave_rejected': return <Clock size={16} className="text-red-600" />;
-      case 'attendance': return <Clock size={16} className="text-brand-600" />;
-      case 'profile': return <User size={16} className="text-surface-600" />;
-      default: return <Bell size={16} className="text-surface-600" />;
+  const markAllAsRead = async () => {
+    try {
+      await notificationService.markAllAsRead();
+      const nowIso = new Date().toISOString();
+      setNotifications((prev) =>
+        prev.map((n) => (n.readAt ? n : { ...n, readAt: nowIso }))
+      );
+      setUnreadCount(0);
+    } catch {
+      // Non-fatal
     }
   };
 
-  const getIconBg = (type) => {
-    switch (type) {
-      case 'leave_approved': return 'bg-green-100';
-      case 'leave_rejected': return 'bg-red-100';
-      case 'attendance': return 'bg-brand-100';
-      case 'profile': return 'bg-surface-100';
-      default: return 'bg-surface-100';
+  const handleNotificationClick = async (notif) => {
+    if (!notif.readAt) {
+      try {
+        await notificationService.markAsRead(notif.id);
+        setNotifications((prev) =>
+          prev.map((n) =>
+            n.id === notif.id ? { ...n, readAt: new Date().toISOString() } : n
+          )
+        );
+        setUnreadCount((c) => Math.max(0, c - 1));
+      } catch {
+        // Non-fatal
+      }
+    }
+    setIsOpen(false);
+    if (notif.link) {
+      navigate(notif.link);
     }
   };
 
   return (
     <div className="relative" ref={dropdownRef}>
-      <button 
-        onClick={() => setIsOpen(!isOpen)}
-        className="text-surface-400 hover:text-brand-600 transition-colors relative focus:outline-none"
+      <button
+        type="button"
+        onClick={handleToggle}
+        aria-expanded={isOpen}
+        aria-haspopup="menu"
+        className="text-surface-400 hover:text-brand-600 transition-colors relative focus:outline-none focus:ring-2 focus:ring-brand-500 rounded-full p-1.5"
+        aria-label="Notifications"
       >
         <Bell size={20} />
         {unreadCount > 0 && (
-          <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-red-500 rounded-full border-2 border-white"></span>
+          <span
+            aria-label={`${unreadCount} unread notifications`}
+            className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 bg-red-500 text-white text-[10px] font-bold rounded-full border-2 border-white flex items-center justify-center"
+          >
+            {unreadCount > 99 ? '99+' : unreadCount}
+          </span>
         )}
       </button>
 
       {isOpen && (
-        <div className="absolute right-0 mt-2 w-80 bg-white rounded-2xl shadow-soft-xl border border-surface-100 overflow-hidden animate-in fade-in slide-in-from-top-2 duration-200 z-50">
+        <div
+          role="dialog"
+          aria-label="Recent notifications"
+          className="absolute right-0 mt-2 w-80 sm:w-96 bg-white rounded-2xl shadow-soft-lg border border-surface-100 overflow-hidden animate-in fade-in slide-in-from-top-2 duration-200 z-50"
+        >
           <div className="flex items-center justify-between p-4 border-b border-surface-100 bg-surface-50/50">
-            <h3 className="font-bold text-surface-900">Notifications</h3>
+            <div className="flex items-center gap-2">
+              <h3 className="font-bold text-surface-900">Notifications</h3>
+              {unreadCount > 0 && (
+                <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-brand-100 text-brand-700">
+                  {unreadCount} unread
+                </span>
+              )}
+            </div>
             {unreadCount > 0 && (
-              <button 
+              <button
+                type="button"
                 onClick={markAllAsRead}
                 className="text-xs font-semibold text-brand-600 hover:text-brand-800 transition-colors"
               >
@@ -75,42 +199,68 @@ export function NotificationsDropdown() {
               </button>
             )}
           </div>
-          
-          <div className="max-h-[320px] overflow-y-auto">
-            {notifications.length === 0 ? (
+
+          <div className="max-h-[340px] overflow-y-auto">
+            {loadingList && notifications.length === 0 ? (
+              <div className="p-6 text-center text-surface-500 text-sm">Loading...</div>
+            ) : notifications.length === 0 ? (
               <div className="p-6 text-center text-surface-500 text-sm">
-                You're all caught up!
+                You&apos;re all caught up!
               </div>
             ) : (
-              <div className="divide-y divide-surface-50">
-                {notifications.map((notif) => (
-                  <div 
-                    key={notif.id} 
-                    className={`p-4 flex gap-3 hover:bg-surface-50 transition-colors cursor-pointer ${!notif.read ? 'bg-brand-50/30' : ''}`}
-                    onClick={() => {
-                      setNotifications(notifications.map(n => n.id === notif.id ? { ...n, read: true } : n));
-                    }}
-                  >
-                    <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${getIconBg(notif.type)}`}>
-                      {getIcon(notif.type)}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className={`text-sm ${!notif.read ? 'font-semibold text-surface-900' : 'text-surface-700'}`}>
-                        {notif.text}
-                      </p>
-                      <p className="text-xs text-surface-400 mt-1 font-medium">{notif.time}</p>
-                    </div>
-                    {!notif.read && (
-                      <div className="w-2 h-2 bg-brand-500 rounded-full mt-2 shrink-0"></div>
-                    )}
-                  </div>
-                ))}
+              <div className="divide-y divide-surface-100">
+                {notifications.map((notif) => {
+                  const isUnread = !notif.readAt;
+                  const meta = getNotificationMeta(notif.type);
+                  const IconComp = meta.Icon;
+                  return (
+                    <button
+                      type="button"
+                      key={notif.id}
+                      onClick={() => handleNotificationClick(notif)}
+                      className={`w-full text-left p-4 flex gap-3 hover:bg-surface-50 transition-colors ${
+                        isUnread ? 'bg-brand-50/30' : ''
+                      }`}
+                    >
+                      <div
+                        className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${meta.bgClass}`}
+                      >
+                        <IconComp size={15} className={meta.iconClass} aria-hidden="true" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p
+                          className={`text-sm leading-snug ${
+                            isUnread ? 'font-semibold text-surface-900' : 'text-surface-800'
+                          }`}
+                        >
+                          {notif.title}
+                        </p>
+                        <p className="text-xs text-surface-600 mt-0.5 line-clamp-2">
+                          {notif.body}
+                        </p>
+                        <p className="text-[11px] text-surface-400 mt-1 font-medium">
+                          {formatRelativeTime(notif.createdAt)}
+                        </p>
+                      </div>
+                      {isUnread && (
+                        <div className="w-2 h-2 bg-brand-500 rounded-full mt-2 shrink-0" />
+                      )}
+                    </button>
+                  );
+                })}
               </div>
             )}
           </div>
-          
+
           <div className="p-3 border-t border-surface-100 bg-surface-50/50 text-center">
-            <button className="text-sm font-semibold text-surface-600 hover:text-surface-900 transition-colors">
+            <button
+              type="button"
+              onClick={() => {
+                setIsOpen(false);
+                navigate('/notifications');
+              }}
+              className="text-sm font-semibold text-brand-600 hover:text-brand-800 transition-colors"
+            >
               View all notifications
             </button>
           </div>

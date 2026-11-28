@@ -1,9 +1,13 @@
-const buildResponse = ({ success, message, data = null, meta, errors, stack }) => {
+const buildResponse = ({ success, message, data = null, meta, errors, code, stack }) => {
   const payload = {
     success,
     message,
     data,
   };
+
+  if (code) {
+    payload.code = code;
+  }
 
   if (meta !== undefined && meta !== null) {
     payload.meta = meta;
@@ -43,7 +47,8 @@ exports.errorResponse = (
   errors = null,
   statusCode = 500,
   meta = undefined,
-  stack = undefined
+  stack = undefined,
+  code = undefined
 ) => {
   return res.status(statusCode).json(
     buildResponse({
@@ -52,6 +57,7 @@ exports.errorResponse = (
       data: null,
       meta,
       errors,
+      code,
       stack,
     })
   );

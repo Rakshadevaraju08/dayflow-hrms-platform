@@ -1,462 +1,603 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  User, Phone, MapPin, Briefcase, Calendar,
-  CreditCard, FileText, Download, Edit2, CheckCircle2, X
+  User,
+  Briefcase,
+  Wallet,
+  FileText,
+  Mail,
+  Save,
+  RotateCcw,
+  AlertTriangle,
+  ShieldCheck,
+  Loader2,
 } from 'lucide-react';
-import { Card, CardHeader, CardTitle, CardContent } from '../../components/ui/Card';
-import { Button } from '../../components/ui/Button';
+import { employeeService } from '../../services/employeeService';
+import {
+  buildPersonalFormState,
+  extractApiError,
+  formatDisplayDate,
+  validatePersonalForm,
+} from '../../lib/profileValidation';
+import { formatCurrencyINR } from '../../lib/utils';
+import { useAuth } from '../../hooks/useAuth';
+import { useToast } from '../../hooks/useToast';
+import { AvatarUpload } from '../../components/common/AvatarUpload';
+import { ConfirmationDialog } from '../../components/common/ConfirmationDialog';
+import { ErrorState } from '../../components/common/ErrorState';
+import { LoadingState } from '../../components/common/LoadingState';
+import { DocumentsSection } from '../../components/profile/DocumentsSection';
 import { Badge } from '../../components/ui/Badge';
+import { Button } from '../../components/ui/Button';
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../../components/ui/Card';
+import { DatePicker } from '../../components/ui/DatePicker';
 import { Input } from '../../components/ui/Input';
 import { Label } from '../../components/ui/Label';
-import { LoadingState } from '../../components/common/LoadingState';
-import { ErrorState } from '../../components/common/ErrorState';
-import { employeeService } from '../../services/employeeService';
-import { useAuth } from '../../context/AuthContext';
+import { Select } from '../../components/ui/Select';
+import { StatusBadge } from '../../components/ui/StatusBadge';
+import { Tabs } from '../../components/ui/Tabs';
+
+const TABS = [
+  { id: 'personal', label: 'Personal', icon: User },
+  { id: 'job', label: 'Job', icon: Briefcase },
+  { id: 'salary', label: 'Salary Summary', icon: Wallet },
+  { id: 'documents', label: 'Documents', icon: FileText },
+];
+
+function ReadOnlyField({ label, value }) {
+  return (
+    <div className="space-y-1">
+      <p className="text-xs font-medium text-surface-400">{label}</p>
+      <p className="text-sm font-medium text-surface-900">{value || '—'}</p>
+    </div>
+  );
+}
 
 export function Profile() {
-  const { user } = useAuth();
-  const [profileData, setProfileData] = useState(null);
+  const { refreshUser } = useAuth();
+  const toast = useToast();
+
+  const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [fetchError, setFetchError] = useState(null);
+  const [error, setError] = useState('');
 
-  const [isEditing, setIsEditing] = useState(false);
-  const [formData, setFormData] = useState({ phone: '', address: '' });
-  const [status, setStatus] = useState('idle');
-  const [errors, setErrors] = useState({});
+  const [activeTab, setActiveTab] = useState('personal');
+  const [pendingTab, setPendingTab] = useState(null);
 
-  useEffect(() => {
-    loadProfile();
+  const [personalForm, setPersonalForm] = useState(() => buildPersonalFormState(null));
+  const [savedForm, setSavedForm] = useState(() => buildPersonalFormState(null));
+  const [fieldErrors, setFieldErrors] = useState({});
+  const [saving, setSaving] = useState(false);
+
+  const applyProfilePayload = useCallback((data) => {
+    setProfile(data);
+    const initial = buildPersonalFormState(data);
+    setPersonalForm(initial);
+    setSavedForm(initial);
+    setFieldErrors({});
   }, []);
 
-  const loadProfile = async () => {
+  const retryLoad = useCallback(() => {
     setLoading(true);
-    setFetchError(null);
-    try {
-      if (!user?.id) return;
-      const response = await employeeService.getMyProfile(user.id);
-      setProfileData(response.data);
-    } catch (err) {
-      setFetchError('Failed to load profile details.');
-    } finally {
-      setLoading(false);
-    }
-  };
+    setError('');
+    employeeService
+      .getMyProfile()
+      .then((res) => applyProfilePayload(res.data))
+      .catch((err) => setError(extractApiError(err, 'Failed to load profile.').message))
+      .finally(() => setLoading(false));
+  }, [applyProfilePayload]);
 
-  const handleEditClick = () => {
-    setIsEditing(true);
-    setStatus('idle');
-    setErrors({});
-    setFormData({
-      phone: profileData?.phone || '',
-      address: profileData?.address || ''
+  useEffect(() => {
+    let active = true;
+    employeeService
+      .getMyProfile()
+      .then((res) => {
+        if (active) {
+          applyProfilePayload(res.data);
+          setError('');
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          setError(extractApiError(err, 'Failed to load profile.').message);
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [applyProfilePayload]);
+
+  const isDirty = useMemo(() => {
+    return Object.keys(savedForm).some((key) => personalForm[key] !== savedForm[key]);
+  }, [personalForm, savedForm]);
+
+  useEffect(() => {
+    if (!isDirty) return undefined;
+    const handleBeforeUnload = (e) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [isDirty]);
+
+  const handleFieldChange = (field, value) => {
+    setPersonalForm((prev) => ({ ...prev, [field]: value }));
+    setFieldErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
     });
   };
 
-  const handleSubmit = async (e) => {
+  const handleResetPersonal = () => {
+    setPersonalForm(savedForm);
+    setFieldErrors({});
+  };
+
+  const handleSavePersonal = async (e) => {
     e.preventDefault();
-
-    // Validation
-    const newErrors = {};
-    if (!formData.phone || formData.phone.length < 10) {
-      newErrors.phone = "Valid phone number is required";
-    }
-    if (!formData.address || formData.address.length < 10) {
-      newErrors.address = "Detailed address is required";
-    }
-
-    if (Object.keys(newErrors).length > 0) {
-      setErrors(newErrors);
+    const validationErrors = validatePersonalForm(personalForm);
+    if (Object.keys(validationErrors).length > 0) {
+      setFieldErrors(validationErrors);
+      toast.error('Please fix the highlighted fields before saving.', 'Validation Error');
       return;
     }
 
-    setErrors({});
-    setStatus('loading');
-
+    setSaving(true);
+    setFieldErrors({});
     try {
-      const response = await employeeService.updateMyProfile({
-        phone: formData.phone,
-        address: formData.address
-      }, user.id);
-      setProfileData(response.data);
-      setStatus('success');
-
-      setTimeout(() => {
-        setIsEditing(false);
-      }, 1500);
+      const payload = Object.fromEntries(
+        Object.entries(personalForm).map(([k, v]) => [k, v === '' ? null : v])
+      );
+      const res = await employeeService.updateMyProfile(payload);
+      applyProfilePayload(res.data);
+      toast.success('Personal information updated successfully.', 'Profile Saved');
     } catch (err) {
-      setStatus('error');
+      const { message, fieldErrors: serverErrors } = extractApiError(
+        err,
+        'Failed to update profile.'
+      );
+      if (serverErrors) {
+        setFieldErrors(serverErrors);
+      }
+      toast.error(message, 'Save Failed');
+    } finally {
+      setSaving(false);
     }
   };
 
-  if (loading) return <LoadingState />;
-  if (fetchError) return <ErrorState message={fetchError} onRetry={loadProfile} />;
-
-  // Format dates securely
-  const formatDate = (dateString) => {
-    if (!dateString) return 'Not Provided';
-    return new Date(dateString).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+  const handleTabSwitch = (nextTab) => {
+    if (nextTab === activeTab) return;
+    if (activeTab === 'personal' && isDirty) {
+      setPendingTab(nextTab);
+      return;
+    }
+    setActiveTab(nextTab);
   };
 
-  const formatCurrency = (amount) => {
-    if (!amount) return '₹0';
-    return new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(amount);
+  const confirmDiscardAndSwitch = () => {
+    setPersonalForm(savedForm);
+    setFieldErrors({});
+    if (pendingTab) {
+      setActiveTab(pendingTab);
+    }
+    setPendingTab(null);
   };
 
-  // Compute fullName safely
-  let fullName = 'User';
-  if (profileData?.user?.firstName) {
-    fullName = `${profileData.user.firstName} ${profileData.user.lastName || ''}`.trim();
-  } else if (user?.name) {
-    fullName = user.name;
-  } else if (user?.firstName) {
-    fullName = user.firstName;
+  const handleAvatarUpload = async (file, onProgress) => {
+    const res = await employeeService.uploadMyAvatar(file, onProgress);
+    setProfile(res.data);
+    await refreshUser().catch(() => {});
+    toast.success('Profile photo updated successfully.', 'Photo Updated');
+  };
+
+  if (loading) {
+    return <LoadingState message="Loading your profile..." />;
   }
-  
-  const email = profileData?.user?.email || user?.email || '';
 
+  if (error) {
+    return (
+      <div className="max-w-3xl mx-auto py-8">
+        <ErrorState message={error} onRetry={retryLoad} />
+      </div>
+    );
+  }
 
+  const user = profile?.user || {};
+  const fullName =
+    `${user.firstName || ''} ${user.lastName || ''}`.trim() || 'Dayflow Employee';
+  const netSalary =
+    profile?.netSalary ??
+    Number(profile?.basicSalary || 0) +
+      Number(profile?.allowances || 0) -
+      Number(profile?.deductions || 0);
+
+  const tabItems = TABS.map((tab) => ({
+    ...tab,
+    dirty: tab.id === 'personal' && isDirty,
+    count: tab.id === 'documents' ? profile?.documents?.length || 0 : undefined,
+  }));
 
   return (
-    <div className="space-y-8 animate-in fade-in duration-500 pb-12">
-
-      {/* Top Profile Section */}
-      <Card className="border-transparent shadow-soft overflow-hidden bg-white">
-        {/* Cover Background */}
-        <div className="h-32 bg-gradient-to-r from-brand-500 to-brand-700"></div>
-
-        <CardContent className="px-8 pb-8 relative">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-6">
-
-            <div className="flex flex-col sm:flex-row gap-6 items-start sm:items-end -mt-12 sm:-mt-16">
-              {/* Profile Avatar */}
-              {profileData?.profilePicture ? (
-                <img src={profileData.profilePicture} alt={fullName} className="w-24 h-24 sm:w-32 sm:h-32 rounded-full border-4 border-white object-cover shadow-md shrink-0" />
-              ) : (
-                <div className="w-24 h-24 sm:w-32 sm:h-32 rounded-full border-4 border-white bg-brand-100 text-brand-700 flex items-center justify-center font-bold text-3xl sm:text-5xl shadow-md shrink-0 uppercase">
-                  {fullName.charAt(0)}
-                </div>
-              )}
-
-              <div className="mb-1">
-                <div className="flex items-center gap-3 mb-1">
-                  <h1 className="text-2xl sm:text-3xl font-bold text-surface-900">
-                    {fullName}
-                  </h1>
-                  <Badge variant="success" className="px-2.5 py-0.5">
-                    Active
-                  </Badge>
-                </div>
-                <p className="text-surface-600 font-medium flex items-center gap-2">
-                  <Briefcase size={16} className="text-surface-400" />
-                  {profileData?.designation || 'Not specified'} • {profileData?.department || 'Not specified'}
-                </p>
-              </div>
+    <div className="max-w-5xl mx-auto space-y-6 animate-in fade-in duration-500 pb-12">
+      {/* Header Summary + Avatar */}
+      <Card>
+        <CardContent className="p-6 sm:p-8">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-5">
+              <AvatarUpload
+                src={profile?.profilePicture}
+                name={fullName}
+                size="xl"
+                editable
+                onUpload={handleAvatarUpload}
+              />
             </div>
 
-            <Button variant="outline" className="shrink-0 bg-white shadow-sm" onClick={handleEditClick}>
-              <Edit2 size={16} className="mr-2" /> Edit Profile
-            </Button>
+            <div className="flex-1 lg:border-l lg:border-surface-100 lg:pl-6 space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-2xl font-bold text-surface-900">{fullName}</h1>
+                <StatusBadge status={user.isActive !== false ? 'ACTIVE' : 'INACTIVE'} />
+                {profile?.employeeId && (
+                  <Badge variant="primary">{profile.employeeId}</Badge>
+                )}
+              </div>
+              <p className="text-sm font-medium text-surface-600">
+                {profile?.designation || 'Employee'}
+                {profile?.department ? ` · ${profile.department}` : ''}
+              </p>
+              <div className="flex flex-wrap items-center gap-4 text-xs text-surface-500 pt-1">
+                <span className="inline-flex items-center gap-1.5">
+                  <Mail size={14} className="text-surface-400" aria-hidden="true" />
+                  {user.email}
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <ShieldCheck size={14} className="text-brand-600" aria-hidden="true" />
+                  {user.role === 'HR' ? 'HR Administrator' : 'Employee'}
+                </span>
+              </div>
+            </div>
           </div>
         </CardContent>
       </Card>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+      {/* Tabs Navigation */}
+      <Tabs
+        items={tabItems}
+        activeKey={activeTab}
+        onChange={handleTabSwitch}
+        ariaLabel="Profile sections"
+      />
 
-        {/* Left Column (Personal & Job Info) */}
-        <div className="lg:col-span-2 space-y-8">
-
-          {/* Personal Information */}
-          <Card className="border-transparent shadow-soft bg-white">
-            <CardHeader className="border-b border-surface-100 pb-4">
-              <CardTitle className="text-lg flex items-center gap-2 text-surface-900">
-                <User size={18} className="text-brand-500" /> Personal Information
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="p-6">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-y-6 gap-x-8">
-                <div>
-                  <p className="text-xs font-semibold text-surface-500 uppercase tracking-wider mb-1">Full Name</p>
-                  <p className="font-medium text-surface-900">{fullName}</p>
-                </div>
-                <div>
-                  <p className="text-xs font-semibold text-surface-500 uppercase tracking-wider mb-1">Email Address</p>
-                  <p className="font-medium text-surface-900 flex items-center gap-2">
-                    {email}
-                    <CheckCircle2 size={14} className="text-green-500" />
-                  </p>
-                </div>
-                <div>
-                  <p className="text-xs font-semibold text-surface-500 uppercase tracking-wider mb-1">Phone Number</p>
-                  <p className="font-medium text-surface-900">{profileData?.phone || 'Not provided'}</p>
-                </div>
-                <div>
-                  <p className="text-xs font-semibold text-surface-500 uppercase tracking-wider mb-1">Date of Birth</p>
-                  <p className="font-medium text-surface-900">{formatDate(profileData?.dateOfBirth)}</p>
-                </div>
-                <div>
-                  <p className="text-xs font-semibold text-surface-500 uppercase tracking-wider mb-1">Gender</p>
-                  <p className="font-medium text-surface-900">{profileData?.gender || 'Not specified'}</p>
-                </div>
-                <div>
-                  <p className="text-xs font-semibold text-surface-500 uppercase tracking-wider mb-1">Marital Status</p>
-                  <p className="font-medium text-surface-900">{profileData?.maritalStatus || 'Not specified'}</p>
-                </div>
-                <div className="md:col-span-2">
-                  <p className="text-xs font-semibold text-surface-500 uppercase tracking-wider mb-1">Address</p>
-                  <p className="font-medium text-surface-900 flex items-start gap-2">
-                    <MapPin size={16} className="text-surface-400 mt-0.5 shrink-0" />
-                    {profileData?.address || 'Not provided'}
-                  </p>
-                </div>
+      {/* PERSONAL TAB (Editable) */}
+      {activeTab === 'personal' && (
+        <form onSubmit={handleSavePersonal} className="space-y-6" noValidate>
+          {isDirty && (
+            <div
+              role="status"
+              className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-amber-900"
+            >
+              <div className="flex items-center gap-2 text-sm font-medium">
+                <AlertTriangle size={16} className="text-amber-600 shrink-0" aria-hidden="true" />
+                <span>You have unsaved changes to your personal details.</span>
               </div>
-            </CardContent>
-          </Card>
-
-          {/* Job Information */}
-          <Card className="border-transparent shadow-soft bg-white">
-            <CardHeader className="border-b border-surface-100 pb-4">
-              <CardTitle className="text-lg flex items-center gap-2 text-surface-900">
-                <Briefcase size={18} className="text-brand-500" /> Job Information
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="p-6">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-y-6 gap-x-8">
-                <div>
-                  <p className="text-xs font-semibold text-surface-500 uppercase tracking-wider mb-1">Employee ID</p>
-                  <p className="font-medium text-surface-900">{profileData?.employeeId || 'Pending'}</p>
-                </div>
-                <div>
-                  <p className="text-xs font-semibold text-surface-500 uppercase tracking-wider mb-1">Joining Date</p>
-                  <p className="font-medium text-surface-900 flex items-center gap-2">
-                    <Calendar size={16} className="text-surface-400" />
-                    {formatDate(profileData?.joiningDate)}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-xs font-semibold text-surface-500 uppercase tracking-wider mb-1">Job Title</p>
-                  <p className="font-medium text-surface-900">{profileData?.designation || 'Not specified'}</p>
-                </div>
-                <div>
-                  <p className="text-xs font-semibold text-surface-500 uppercase tracking-wider mb-1">Department</p>
-                  <p className="font-medium text-surface-900">{profileData?.department || 'Not specified'}</p>
-                </div>
-                <div>
-                  <p className="text-xs font-semibold text-surface-500 uppercase tracking-wider mb-1">Employment Type</p>
-                  <p className="font-medium text-surface-900">{profileData?.employmentType || 'Not specified'}</p>
-                </div>
-                <div>
-                  <p className="text-xs font-semibold text-surface-500 uppercase tracking-wider mb-1">Reporting To</p>
-                  <p className="font-medium text-surface-900">{profileData?.manager || 'Not specified'}</p>
-                </div>
-                <div>
-                  <p className="text-xs font-semibold text-surface-500 uppercase tracking-wider mb-1">Location</p>
-                  <p className="font-medium text-surface-900">{profileData?.location || 'Not specified'}</p>
-                </div>
-                <div>
-                  <p className="text-xs font-semibold text-surface-500 uppercase tracking-wider mb-1">Probation Period</p>
-                  <p className="font-medium text-surface-900">{profileData?.probationPeriod || 'Not specified'}</p>
-                </div>
-                <div>
-                  <p className="text-xs font-semibold text-surface-500 uppercase tracking-wider mb-1">Notice Period</p>
-                  <p className="font-medium text-surface-900">{profileData?.noticePeriod || 'Not specified'}</p>
-                </div>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleResetPersonal}
+                  disabled={saving}
+                  className="bg-white h-8 gap-1.5"
+                >
+                  <RotateCcw size={13} /> Discard
+                </Button>
+                <Button type="submit" size="sm" disabled={saving} className="h-8 gap-1.5">
+                  {saving ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />}
+                  Save Now
+                </Button>
               </div>
-            </CardContent>
-          </Card>
-
-          {/* Contact Information */}
-          <Card className="border-transparent shadow-soft bg-white">
-            <CardHeader className="border-b border-surface-100 pb-4">
-              <CardTitle className="text-lg flex items-center gap-2 text-surface-900">
-                <Phone size={18} className="text-brand-500" /> Contact Details
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="p-6">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-y-6 gap-x-8">
-                <div>
-                  <p className="text-xs font-semibold text-surface-500 uppercase tracking-wider mb-1">Official Email</p>
-                  <p className="font-medium text-surface-900">{email}</p>
-                </div>
-                <div>
-                  <p className="text-xs font-semibold text-surface-500 uppercase tracking-wider mb-1">Official Phone</p>
-                  <p className="font-medium text-surface-900">{profileData?.phone || 'Not provided'}</p>
-                </div>
-                <div>
-                  <p className="text-xs font-semibold text-surface-500 uppercase tracking-wider mb-1">Emergency Contact</p>
-                  <p className="font-medium text-surface-900">
-                    {profileData?.emergencyContactName || 'Not provided'} 
-                    {profileData?.emergencyContactPhone ? ` (${profileData.emergencyContactPhone})` : ''}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-xs font-semibold text-surface-500 uppercase tracking-wider mb-1">Emergency Email</p>
-                  <p className="font-medium text-surface-900">{profileData?.emergencyContactEmail || 'Not provided'}</p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* Right Column (Salary & Documents) */}
-        <div className="space-y-8">
-
-          {/* Salary Information */}
-          <Card className="border-transparent shadow-soft bg-white overflow-hidden">
-            <CardHeader className="border-b border-surface-100 pb-4 bg-surface-50/50">
-              <CardTitle className="text-lg flex items-center gap-2 text-surface-900">
-                <CreditCard size={18} className="text-brand-500" /> Salary Information
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="p-0">
-              <div className="p-6 space-y-4">
-                <div className="flex justify-between items-center">
-                  <span className="text-sm font-medium text-surface-600">Base Salary</span>
-                  <span className="font-semibold text-surface-900">{formatCurrency(profileData?.basicSalary)}</span>
-                </div>
-                <div className="flex justify-between items-center">
-                  <span className="text-sm font-medium text-surface-600">Allowances</span>
-                  <span className="font-semibold text-green-600">+{formatCurrency(profileData?.allowances)}</span>
-                </div>
-                <div className="flex justify-between items-center">
-                  <span className="text-sm font-medium text-surface-600">Deductions</span>
-                  <span className="font-semibold text-red-500">-{formatCurrency(profileData?.deductions)}</span>
-                </div>
-              </div>
-
-              <div className="bg-brand-50 border-t border-brand-100 p-6 flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-semibold text-brand-800">Net Salary</p>
-                </div>
-                <p className="text-2xl font-bold text-brand-700">
-                  {formatCurrency((profileData?.basicSalary || 0) + (profileData?.allowances || 0) - (profileData?.deductions || 0))}
-                </p>
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Documents */}
-          <Card className="border-transparent shadow-soft bg-white">
-            <CardHeader className="border-b border-surface-100 pb-4">
-              <CardTitle className="text-lg flex items-center gap-2 text-surface-900">
-                <FileText size={18} className="text-brand-500" /> Documents
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="p-4 space-y-2">
-              {profileData?.documents && profileData.documents.length > 0 ? profileData.documents.map((doc, idx) => (
-                <div key={idx} className="flex items-center justify-between p-3 hover:bg-surface-50 rounded-xl transition-colors group border border-transparent hover:border-surface-200">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-lg bg-brand-50 text-brand-600 flex items-center justify-center">
-                      <FileText size={18} />
-                    </div>
-                    <div>
-                      <p className="text-sm font-semibold text-surface-900 line-clamp-1">{doc.fileName}</p>
-                      <p className="text-xs text-surface-500">{doc.documentType}</p>
-                    </div>
-                  </div>
-                  <button className="p-2 text-surface-400 hover:text-brand-600 hover:bg-brand-50 rounded-lg transition-colors">
-                    <Download size={18} />
-                  </button>
-                </div>
-              )) : (
-                <div className="p-6 text-center text-surface-500 text-sm">No documents found.</div>
-              )}
-            </CardContent>
-          </Card>
-
-        </div>
-      </div>
-
-      {/* Edit Profile Modal */}
-      {isEditing && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-surface-900/40 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-white rounded-2xl shadow-soft-lg w-full max-w-md overflow-hidden animate-in zoom-in-95 duration-200">
-            <div className="flex items-center justify-between p-6 border-b border-surface-100">
-              <h2 className="text-xl font-bold text-surface-900">Edit Profile</h2>
-              <button
-                onClick={() => setIsEditing(false)}
-                className="text-surface-400 hover:text-surface-600 transition-colors"
-                disabled={status === 'loading'}
-              >
-                <X size={20} />
-              </button>
             </div>
+          )}
 
-            <form onSubmit={handleSubmit} className="p-6 space-y-5">
-
-              {status === 'success' && (
-                <div className="p-3 bg-green-50 border border-green-100 text-green-700 rounded-lg text-sm font-medium flex items-center gap-2">
-                  <CheckCircle2 size={16} /> Profile updated successfully!
-                </div>
-              )}
-
-              {status === 'error' && (
-                <div className="p-3 bg-red-50 border border-red-100 text-red-700 rounded-lg text-sm font-medium">
-                  Failed to update profile. Please try again.
-                </div>
-              )}
-
-              <div className="space-y-4">
-                {/* Read Only Fields */}
-                <div className="space-y-1.5 opacity-60">
-                  <Label>Full Name (Read-only)</Label>
-                  <Input value={fullName} readOnly disabled className="bg-surface-50 cursor-not-allowed" />
-                </div>
-
-                <div className="space-y-1.5 opacity-60">
-                  <Label>Email (Read-only)</Label>
-                  <Input value={email} readOnly disabled className="bg-surface-50 cursor-not-allowed" />
-                </div>
-
-                {/* Editable Fields */}
+          <Card>
+            <CardHeader>
+              <CardTitle>Personal &amp; Contact Information</CardTitle>
+              <CardDescription>
+                Keep your phone number, address, and personal particulars up to date.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-5">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="space-y-1.5">
                   <Label htmlFor="phone">Phone Number</Label>
                   <Input
                     id="phone"
-                    value={formData.phone}
-                    onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                    disabled={status === 'loading' || status === 'success'}
-                    className={errors.phone ? 'border-red-500 focus-visible:ring-red-500' : ''}
+                    type="tel"
+                    placeholder="+91 98765 43210"
+                    value={personalForm.phone}
+                    disabled={saving}
+                    onChange={(e) => handleFieldChange('phone', e.target.value)}
+                    aria-invalid={Boolean(fieldErrors.phone)}
+                    className={fieldErrors.phone ? 'border-red-500' : ''}
                   />
-                  {errors.phone && <p className="text-xs text-red-500 font-medium">{errors.phone}</p>}
+                  {fieldErrors.phone && (
+                    <p className="text-xs text-red-600 font-medium">{fieldErrors.phone}</p>
+                  )}
+                </div>
+
+                <DatePicker
+                  id="dateOfBirth"
+                  label="Date of Birth"
+                  value={personalForm.dateOfBirth}
+                  disabled={saving}
+                  onChange={(e) => handleFieldChange('dateOfBirth', e.target.value)}
+                  error={fieldErrors.dateOfBirth}
+                />
+
+                <Select
+                  id="gender"
+                  label="Gender"
+                  value={personalForm.gender}
+                  disabled={saving}
+                  onChange={(e) => handleFieldChange('gender', e.target.value)}
+                >
+                  <option value="">Select gender</option>
+                  <option value="Female">Female</option>
+                  <option value="Male">Male</option>
+                  <option value="Non-binary">Non-binary</option>
+                  <option value="Prefer not to say">Prefer not to say</option>
+                </Select>
+
+                <Select
+                  id="maritalStatus"
+                  label="Marital Status"
+                  value={personalForm.maritalStatus}
+                  disabled={saving}
+                  onChange={(e) => handleFieldChange('maritalStatus', e.target.value)}
+                >
+                  <option value="">Select status</option>
+                  <option value="Single">Single</option>
+                  <option value="Married">Married</option>
+                  <option value="Divorced">Divorced</option>
+                  <option value="Widowed">Widowed</option>
+                </Select>
+
+                <div className="space-y-1.5 md:col-span-2">
+                  <Label htmlFor="address">Residential Address</Label>
+                  <Input
+                    id="address"
+                    placeholder="Street address, apartment, landmark"
+                    value={personalForm.address}
+                    disabled={saving}
+                    onChange={(e) => handleFieldChange('address', e.target.value)}
+                  />
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label htmlFor="address">Address</Label>
-                  <textarea
-                    id="address"
-                    value={formData.address}
-                    onChange={(e) => setFormData({ ...formData, address: e.target.value })}
-                    disabled={status === 'loading' || status === 'success'}
-                    rows={3}
-                    className={`flex w-full rounded-xl border ${errors.address ? 'border-red-500 focus-visible:ring-red-500' : 'border-surface-200 focus-visible:ring-brand-500'} bg-white px-3 py-2 text-sm ring-offset-white placeholder:text-surface-400 focus-visible:outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-50 transition-all shadow-sm`}
+                  <Label htmlFor="city">City</Label>
+                  <Input
+                    id="city"
+                    placeholder="Bengaluru"
+                    value={personalForm.city}
+                    disabled={saving}
+                    onChange={(e) => handleFieldChange('city', e.target.value)}
                   />
-                  {errors.address && <p className="text-xs text-red-500 font-medium">{errors.address}</p>}
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="state">State / Region</Label>
+                  <Input
+                    id="state"
+                    placeholder="Karnataka"
+                    value={personalForm.state}
+                    disabled={saving}
+                    onChange={(e) => handleFieldChange('state', e.target.value)}
+                  />
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Emergency Contact</CardTitle>
+              <CardDescription>
+                Person to notify in case of an urgent workplace or medical emergency.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor="emergencyContactName">Contact Name</Label>
+                  <Input
+                    id="emergencyContactName"
+                    placeholder="Full name"
+                    value={personalForm.emergencyContactName}
+                    disabled={saving}
+                    onChange={(e) => handleFieldChange('emergencyContactName', e.target.value)}
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="emergencyContactPhone">Contact Phone</Label>
+                  <Input
+                    id="emergencyContactPhone"
+                    type="tel"
+                    placeholder="+91 98765 00000"
+                    value={personalForm.emergencyContactPhone}
+                    disabled={saving}
+                    onChange={(e) => handleFieldChange('emergencyContactPhone', e.target.value)}
+                    aria-invalid={Boolean(fieldErrors.emergencyContactPhone)}
+                    className={fieldErrors.emergencyContactPhone ? 'border-red-500' : ''}
+                  />
+                  {fieldErrors.emergencyContactPhone && (
+                    <p className="text-xs text-red-600 font-medium">
+                      {fieldErrors.emergencyContactPhone}
+                    </p>
+                  )}
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="emergencyContactEmail">Contact Email</Label>
+                  <Input
+                    id="emergencyContactEmail"
+                    type="email"
+                    placeholder="contact@example.com"
+                    value={personalForm.emergencyContactEmail}
+                    disabled={saving}
+                    onChange={(e) => handleFieldChange('emergencyContactEmail', e.target.value)}
+                    aria-invalid={Boolean(fieldErrors.emergencyContactEmail)}
+                    className={fieldErrors.emergencyContactEmail ? 'border-red-500' : ''}
+                  />
+                  {fieldErrors.emergencyContactEmail && (
+                    <p className="text-xs text-red-600 font-medium">
+                      {fieldErrors.emergencyContactEmail}
+                    </p>
+                  )}
                 </div>
               </div>
 
-              <div className="flex gap-3 pt-4 border-t border-surface-100">
+              <div className="mt-6 pt-5 border-t border-surface-100 flex flex-wrap items-center justify-end gap-3">
                 <Button
                   type="button"
                   variant="outline"
-                  className="flex-1"
-                  onClick={() => setIsEditing(false)}
-                  disabled={status === 'loading' || status === 'success'}
+                  onClick={handleResetPersonal}
+                  disabled={!isDirty || saving}
                 >
-                  Cancel
+                  Reset
                 </Button>
-                <Button
-                  type="submit"
-                  className="flex-1"
-                  disabled={status === 'loading' || status === 'success'}
-                >
-                  {status === 'loading' ? 'Saving...' : 'Save Changes'}
+                <Button type="submit" disabled={!isDirty || saving} className="gap-2">
+                  {saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
+                  {saving ? 'Saving Changes...' : 'Save Changes'}
                 </Button>
               </div>
-            </form>
-          </div>
-        </div>
+            </CardContent>
+          </Card>
+        </form>
       )}
 
+      {/* JOB TAB (Read-Only) */}
+      {activeTab === 'job' && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Employment &amp; Job Details</CardTitle>
+            <CardDescription>
+              Managed by HR. Contact Human Resources if any role or reporting details need updates.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+              <ReadOnlyField label="Employee ID" value={profile?.employeeId} />
+              <ReadOnlyField label="Work Email" value={user.email} />
+              <ReadOnlyField
+                label="Account Role"
+                value={user.role === 'HR' ? 'HR Administrator' : 'Employee'}
+              />
+              <ReadOnlyField label="Department" value={profile?.department} />
+              <ReadOnlyField label="Designation" value={profile?.designation} />
+              <ReadOnlyField label="Employment Type" value={profile?.employmentType} />
+              <ReadOnlyField label="Joining Date" value={formatDisplayDate(profile?.joiningDate)} />
+              <ReadOnlyField label="Reporting Manager" value={profile?.manager} />
+              <ReadOnlyField label="Work Location" value={profile?.location} />
+              <ReadOnlyField label="Probation Period" value={profile?.probationPeriod} />
+              <ReadOnlyField label="Notice Period" value={profile?.noticePeriod} />
+              <ReadOnlyField
+                label="Verification Status"
+                value={user.isVerified ? 'Verified Account' : 'Pending Verification'}
+              />
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* SALARY SUMMARY TAB (Read-Only) */}
+      {activeTab === 'salary' && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Compensation Summary</CardTitle>
+            <CardDescription>
+              Read-only breakdown of your monthly salary structure set by HR.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-6">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="rounded-2xl border border-surface-200 bg-surface-50/70 p-4">
+                <p className="text-xs font-medium text-surface-500">Basic Salary</p>
+                <p className="text-xl font-bold text-surface-900 mt-1">
+                  {profile?.basicSalary != null ? formatCurrencyINR(profile.basicSalary) : '—'}
+                </p>
+              </div>
+              <div className="rounded-2xl border border-surface-200 bg-surface-50/70 p-4">
+                <p className="text-xs font-medium text-surface-500">Allowances</p>
+                <p className="text-xl font-bold text-green-700 mt-1">
+                  {profile?.allowances != null ? `+ ${formatCurrencyINR(profile.allowances)}` : '—'}
+                </p>
+              </div>
+              <div className="rounded-2xl border border-surface-200 bg-surface-50/70 p-4">
+                <p className="text-xs font-medium text-surface-500">Fixed Deductions</p>
+                <p className="text-xl font-bold text-red-600 mt-1">
+                  {profile?.deductions != null ? `- ${formatCurrencyINR(profile.deductions)}` : '—'}
+                </p>
+              </div>
+              <div className="rounded-2xl border border-brand-200 bg-brand-50/60 p-4">
+                <p className="text-xs font-semibold text-brand-700">Monthly Net Structure</p>
+                <p className="text-xl font-bold text-brand-900 mt-1">
+                  {profile?.basicSalary != null ? formatCurrencyINR(netSalary) : '—'}
+                </p>
+              </div>
+            </div>
+
+            <div className="pt-2 border-t border-surface-100 flex flex-wrap items-center justify-between gap-2 text-xs text-surface-500">
+              <span>
+                Effective Date:{' '}
+                <strong className="text-surface-700">
+                  {formatDisplayDate(profile?.salaryEffectiveDate)}
+                </strong>
+              </span>
+              <span>
+                Visit the Salary &amp; Payslips page for monthly finalized payslip PDFs and LOP deductions.
+              </span>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* DOCUMENTS TAB */}
+      {activeTab === 'documents' && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Employee Documents</CardTitle>
+            <CardDescription>
+              Upload verification documents or download HR-issued offer letters and payslips.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <DocumentsSection
+              mode="self"
+              documents={profile?.documents || []}
+              onDocumentsChange={(nextDocs) =>
+                setProfile((prev) => ({ ...prev, documents: nextDocs }))
+              }
+            />
+          </CardContent>
+        </Card>
+      )}
+
+      <ConfirmationDialog
+        isOpen={Boolean(pendingTab)}
+        onClose={() => setPendingTab(null)}
+        onConfirm={confirmDiscardAndSwitch}
+        title="Discard unsaved changes?"
+        message="You have unsaved edits in your Personal tab. Switching tabs will discard them."
+        confirmText="Discard Changes"
+        cancelText="Keep Editing"
+        variant="danger"
+      />
     </div>
   );
 }

@@ -31,6 +31,18 @@ enum LeaveStatus {
   PENDING
   APPROVED
   REJECTED
+  CANCELLED
+}
+
+enum PayslipStatus {
+  DRAFT
+  FINALIZED
+  PAID
+}
+
+enum TokenType {
+  EMAIL_VERIFY
+  PASSWORD_RESET
 }
 
 model User {
@@ -41,12 +53,22 @@ model User {
   passwordHash   String
   role           Role             @default(EMPLOYEE)
   isVerified     Boolean          @default(false)
+  isActive       Boolean          @default(true)
+  deactivatedAt  DateTime?
+  preferences    Json?
   createdAt      DateTime         @default(now())
   updatedAt      DateTime         @updatedAt
 
-  profile        EmployeeProfile?
-  attendances    Attendance[]
-  leaveRequests  LeaveRequest[]
+  profile              EmployeeProfile?
+  attendances          Attendance[]
+  leaveRequests        LeaveRequest[]   @relation("LeaveApplicant")
+  decidedLeaveRequests LeaveRequest[]   @relation("LeaveDecider")
+  leaveBalances        LeaveBalance[]
+  payslips             Payslip[]        @relation("PayslipOwner")
+  generatedPayslips    Payslip[]        @relation("PayslipGenerator")
+  notifications        Notification[]
+  auditLogs            AuditLog[]
+  authTokens           AuthToken[]
 }
 
 model EmployeeProfile {
@@ -94,39 +116,145 @@ model EmployeeProfile {
 }
 
 model Document {
-  id             String          @id @default(uuid())
-  profileId      String
-  profile        EmployeeProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
-  documentType   String
-  fileName       String
-  fileUrl        String
-  uploadedAt     DateTime        @default(now())
+  id           String          @id @default(uuid())
+  profileId    String
+  profile      EmployeeProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  documentType String
+  fileName     String
+  fileUrl      String
+  mimeType     String?
+  size         Int?
+  storageKey   String?
+  uploadedById String?
+  uploadedAt   DateTime        @default(now())
 }
 
 model Attendance {
-  id         String           @id @default(uuid())
-  employeeId String
-  user       User             @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  date       DateTime         @default(now())
-  checkIn    DateTime?
-  checkOut   DateTime?
-  status     AttendanceStatus @default(PRESENT)
-  createdAt  DateTime         @default(now())
-  updatedAt  DateTime         @updatedAt
+  id          String           @id @default(uuid())
+  employeeId  String
+  user        User             @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  date        DateTime         @default(now())
+  checkIn     DateTime?
+  checkOut    DateTime?
+  status      AttendanceStatus @default(PRESENT)
+  workMinutes Int?
+  isLate      Boolean          @default(false)
+  source      String           @default("SELF")
+  note        String?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
 
   @@unique([employeeId, date])
 }
 
-model LeaveRequest {
-  id        String       @id @default(uuid())
+model Holiday {
+  id        String   @id @default(uuid())
+  date      DateTime @unique
+  name      String
+  createdAt DateTime @default(now())
+}
+
+model LeaveBalance {
+  id        String    @id @default(uuid())
   userId    String
-  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  year      Int
   type      LeaveType
-  startDate DateTime
-  endDate   DateTime
-  reason    String?
-  status    LeaveStatus  @default(PENDING)
-  remarks   String?      // HR comments
-  createdAt DateTime     @default(now())
-  updatedAt DateTime     @updatedAt
+  allocated Float
+  used      Float     @default(0)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@unique([userId, year, type])
+}
+
+model Payslip {
+  id            String        @id @default(uuid())
+  userId        String
+  user          User          @relation("PayslipOwner", fields: [userId], references: [id], onDelete: Cascade)
+  month         Int
+  year          Int
+  workingDays   Int
+  paidDays      Float
+  lopDays       Float
+  basicSalary   Float
+  allowances    Float
+  deductions    Float
+  lopDeduction  Float
+  grossSalary   Float
+  netSalary     Float
+  status        PayslipStatus @default(DRAFT)
+  paidAt        DateTime?
+  generatedById String
+  generatedBy   User          @relation("PayslipGenerator", fields: [generatedById], references: [id], onDelete: Restrict)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  @@unique([userId, month, year])
+  @@index([month, year, status])
+}
+
+model LeaveRequest {
+  id          String      @id @default(uuid())
+  userId      String
+  user        User        @relation("LeaveApplicant", fields: [userId], references: [id], onDelete: Cascade)
+  type        LeaveType
+  startDate   DateTime
+  endDate     DateTime
+  days        Float?
+  reason      String?
+  status      LeaveStatus @default(PENDING)
+  remarks     String?     // HR comments
+  decidedById String?
+  decidedBy   User?       @relation("LeaveDecider", fields: [decidedById], references: [id], onDelete: SetNull)
+  decidedAt   DateTime?
+  cancelledAt DateTime?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  @@index([userId, status])
+  @@index([startDate, endDate])
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  actorId   String?
+  actor     User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  action    String
+  entity    String
+  entityId  String
+  meta      Json?
+  createdAt DateTime @default(now())
+
+  @@index([entity, entityId])
+  @@index([actorId])
+  @@index([createdAt])
+}
+
+model AuthToken {
+  id        String    @id @default(uuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      TokenType
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, type])
+}
+
+model Notification {
+  id        String    @id @default(uuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      String
+  title     String
+  body      String
+  link      String?
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, readAt])
+  @@index([userId, createdAt])
 }

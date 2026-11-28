@@ -62,7 +62,7 @@ const errorHandler = (err, req, res, _next) => {
   }
 
   // Handle Prisma known request errors
-  if (err && typeof err.code === 'string' && err.code.startsWith('P')) {
+  if (err && typeof err.code === 'string' && /^P\d{4}$/.test(err.code)) {
     const mapped = mapPrismaError(err);
     if (mapped) {
       return errorResponse(
@@ -78,8 +78,9 @@ const errorHandler = (err, req, res, _next) => {
 
   // Handle AppError or standard errors with optional express-validator-style errors array
   let statusCode = err instanceof AppError ? err.statusCode : err.statusCode || 500;
-  let message = (err && err.message) || 'Internal Server Error';
+  const message = (err && err.message) || 'Internal Server Error';
   let errors = err && err.errors ? err.errors : null;
+  const code = err && typeof err.code === 'string' ? err.code : undefined;
 
   if (Array.isArray(errors)) {
     errors = normalizeValidationErrors(errors);
@@ -88,7 +89,7 @@ const errorHandler = (err, req, res, _next) => {
     }
   }
 
-  return errorResponse(res, message, errors, statusCode, undefined, stack);
+  return errorResponse(res, message, errors, statusCode, undefined, stack, code);
 };
 
 module.exports = errorHandler;
